@@ -1,3 +1,4 @@
+import { getUnlinkedPortPoints } from "./getUnlinkedPortPoints"
 import type { PortPoint } from "./types"
 
 type PortPointPair = [PortPoint, PortPoint]
@@ -50,21 +51,6 @@ const appendAdjacentPairs = (
   }
 }
 
-const getLinkedPortPointIdSet = (pairs: PortPointPair[]) => {
-  const linkedPortPointIds = new Set<string>()
-
-  for (const [startPortPoint, endPortPoint] of pairs) {
-    if (startPortPoint.portPointId) {
-      linkedPortPointIds.add(startPortPoint.portPointId)
-    }
-    if (endPortPoint.portPointId) {
-      linkedPortPointIds.add(endPortPoint.portPointId)
-    }
-  }
-
-  return linkedPortPointIds
-}
-
 /**
  * Builds the routeable point-to-point segments for a single connection.
  *
@@ -106,11 +92,25 @@ export const getConnectionPortPointPairs = (
     return pairs
   }
 
-  const linkedIds = getLinkedPortPointIdSet(pairs)
-  const unlinkedPortPoints = portPoints.filter(
-    (portPoint) =>
-      !portPoint.portPointId || !linkedIds.has(portPoint.portPointId),
-  )
+  const unlinkedPortPoints = getUnlinkedPortPoints(portPoints, pairs)
+  if (unlinkedPortPoints.length === 1) {
+    const [lonePortPoint] = unlinkedPortPoints
+    if (lonePortPoint) {
+      const index = portPoints.indexOf(lonePortPoint)
+      const prevNeighbor = index > 0 ? portPoints[index - 1] : undefined
+      const nextNeighbor =
+        index >= 0 && index + 1 < portPoints.length
+          ? portPoints[index + 1]
+          : undefined
+      if (prevNeighbor) {
+        appendPairIfUnique([prevNeighbor, lonePortPoint], seenPairKeys, pairs)
+      } else if (nextNeighbor) {
+        appendPairIfUnique([lonePortPoint, nextNeighbor], seenPairKeys, pairs)
+      }
+    }
+    return pairs
+  }
+
   appendAdjacentPairs(unlinkedPortPoints, seenPairKeys, pairs)
 
   return pairs
