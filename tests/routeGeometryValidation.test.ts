@@ -127,3 +127,141 @@ test("route geometry validator ignores declared shared endpoints", () => {
   expect(() => validateNoIntersections(routes)).not.toThrow()
   expect(() => validateRouteGeometry(routes)).not.toThrow()
 })
+
+test("route geometry validator catches collinear overlapping same-layer segments", () => {
+  const routes: HighDensityIntraNodeRoute[] = [
+    {
+      connectionName: "net_a",
+      traceThickness: 0.1,
+      viaDiameter: 0.2,
+      route: [
+        { x: 0, y: 0, z: 0 },
+        { x: 4, y: 0, z: 0 },
+      ],
+      vias: [],
+    },
+    {
+      connectionName: "net_b",
+      traceThickness: 0.1,
+      viaDiameter: 0.2,
+      route: [
+        { x: 1, y: 0, z: 0 },
+        { x: 3, y: 0, z: 0 },
+      ],
+      vias: [],
+    },
+  ]
+
+  const intersections = findSameLayerIntersections(routes)
+  expect(intersections).toHaveLength(1)
+  expect(intersections[0]?.type).toBe("crossing")
+  expect(intersections[0]?.point).toEqual({ x: 2, y: 0 })
+  expect(() => validateNoIntersections(routes)).toThrow()
+
+  const differentLayerRoutes: HighDensityIntraNodeRoute[] = [
+    routes[0]!,
+    {
+      ...routes[1]!,
+      route: [
+        { x: 1, y: 0, z: 1 },
+        { x: 3, y: 0, z: 1 },
+      ],
+    },
+  ]
+  expect(findSameLayerIntersections(differentLayerRoutes)).toHaveLength(0)
+})
+
+test("route geometry validator catches T-junction segment intersections", () => {
+  const routes: HighDensityIntraNodeRoute[] = [
+    {
+      connectionName: "net_a",
+      traceThickness: 0.1,
+      viaDiameter: 0.2,
+      route: [
+        { x: 0, y: 0, z: 0 },
+        { x: 4, y: 0, z: 0 },
+      ],
+      vias: [],
+    },
+    {
+      connectionName: "net_b",
+      traceThickness: 0.1,
+      viaDiameter: 0.2,
+      route: [
+        { x: 2, y: 0, z: 0 },
+        { x: 2, y: 2, z: 0 },
+      ],
+      vias: [],
+    },
+  ]
+
+  const intersections = findSameLayerIntersections(routes)
+  expect(intersections).toHaveLength(1)
+  expect(intersections[0]?.type).toBe("crossing")
+  expect(intersections[0]?.point).toEqual({ x: 2, y: 0 })
+  expect(() => validateNoIntersections(routes)).toThrow()
+})
+
+test("route geometry validator catches collinear overlap departing from a declared shared endpoint", () => {
+  const routes: HighDensityIntraNodeRoute[] = [
+    {
+      connectionName: "net_a",
+      traceThickness: 0.1,
+      viaDiameter: 0.2,
+      route: [
+        { x: 0, y: 0, z: 0, portPointId: "shared-port" },
+        { x: 2, y: 0, z: 0 },
+      ],
+      vias: [],
+    },
+    {
+      connectionName: "net_b",
+      traceThickness: 0.1,
+      viaDiameter: 0.2,
+      route: [
+        { x: 0, y: 0, z: 0, portPointId: "shared-port" },
+        { x: 1, y: 0, z: 0 },
+      ],
+      vias: [],
+    },
+  ]
+
+  const intersections = findSameLayerIntersections(routes)
+  expect(intersections).toHaveLength(1)
+  expect(intersections[0]?.type).toBe("crossing")
+  expect(intersections[0]?.point).toEqual({ x: 0.5, y: 0 })
+  expect(
+    findRouteGeometryViolations(routes).some((v) => v.type === "crossing"),
+  ).toBe(true)
+  expect(() => validateRouteGeometry(routes)).toThrow()
+})
+
+test("route geometry validator allows opposite-direction collinear routes meeting only at a declared shared endpoint", () => {
+  const routes: HighDensityIntraNodeRoute[] = [
+    {
+      connectionName: "net_a",
+      traceThickness: 0.1,
+      viaDiameter: 0.2,
+      route: [
+        { x: 0, y: 0, z: 0, portPointId: "shared-port" },
+        { x: -1, y: 0, z: 0 },
+      ],
+      vias: [],
+    },
+    {
+      connectionName: "net_b",
+      traceThickness: 0.1,
+      viaDiameter: 0.2,
+      route: [
+        { x: 0, y: 0, z: 0, portPointId: "shared-port" },
+        { x: 1, y: 0, z: 0 },
+      ],
+      vias: [],
+    },
+  ]
+
+  expect(findSameLayerIntersections(routes)).toHaveLength(0)
+  expect(findRouteGeometryViolations(routes)).toHaveLength(0)
+  expect(() => validateNoIntersections(routes)).not.toThrow()
+  expect(() => validateRouteGeometry(routes)).not.toThrow()
+})

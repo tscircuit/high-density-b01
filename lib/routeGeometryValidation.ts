@@ -70,6 +70,52 @@ function segmentsIntersect(
     }
   }
 
+  const ux = p2.x - p1.x
+  const uy = p2.y - p1.y
+  const lenSq1 = ux * ux + uy * uy
+  const vx = p4.x - p3.x
+  const vy = p4.y - p3.y
+  const lenSq2 = vx * vx + vy * vy
+
+  if (lenSq1 > EPSILON * EPSILON && lenSq2 > EPSILON * EPSILON) {
+    const len1 = Math.sqrt(lenSq1)
+    const len2 = Math.sqrt(lenSq2)
+    const isCollinear =
+      Math.abs(ux * vy - uy * vx) <= EPSILON * len1 * len2 &&
+      Math.abs(cross(p1, p2, p3)) <= EPSILON * len1
+
+    if (isCollinear) {
+      const t3 = ((p3.x - p1.x) * ux + (p3.y - p1.y) * uy) / lenSq1
+      const t4 = ((p4.x - p1.x) * ux + (p4.y - p1.y) * uy) / lenSq1
+      const overlapStart = Math.max(0, Math.min(t3, t4))
+      const overlapEnd = Math.min(1, Math.max(t3, t4))
+      if ((overlapEnd - overlapStart) * len1 > EPSILON) {
+        const tMid = (overlapStart + overlapEnd) / 2
+        return {
+          x: p1.x + tMid * ux,
+          y: p1.y + tMid * uy,
+        }
+      }
+      return null
+    }
+
+    const candidateTouches: Array<[Point, Point, Point]> = [
+      [p3, p1, p2],
+      [p4, p1, p2],
+      [p1, p3, p4],
+      [p2, p3, p4],
+    ]
+    for (const [pt, segStart, segEnd] of candidateTouches) {
+      if (
+        pointToSegmentDistance(pt, segStart, segEnd) <= EPSILON &&
+        !pointsShareLocation(pt, segStart) &&
+        !pointsShareLocation(pt, segEnd)
+      ) {
+        return { x: pt.x, y: pt.y }
+      }
+    }
+  }
+
   return null
 }
 
@@ -279,7 +325,8 @@ export function findSameLayerIntersections(
         for (const [a1, a2] of segs1) {
           for (const [b1, b2] of segs2) {
             const pt = segmentsIntersect(a1, a2, b1, b2)
-            if (!pt) continue
+            if (!pt || isAllowedSharedEndpointPoint(route1, route2, z, pt))
+              continue
             intersections.push({
               trace1: route1.connectionName,
               trace2: route2.connectionName,
