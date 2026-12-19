@@ -32,6 +32,7 @@ type MutableNode = {
   originalX: number
   originalY: number
   boundaryPadding: number
+  isVia: boolean
   pointIndexes: number[]
   fixed: boolean
   forceIndex: number
@@ -372,7 +373,6 @@ export const normalizeRouteToTotalSegmentCount = (
   )
 
   const normalizedPoints: RoutePoint[] = []
-  const normalizedVias: ViaPoint[] = []
 
   for (let index = 0; index < sampledSections.length; index += 1) {
     const sectionPoints = sampledSections[index]
@@ -396,7 +396,6 @@ export const normalizeRouteToTotalSegmentCount = (
     }
 
     if (lastPoint.z !== firstPoint.z) {
-      appendVia(normalizedVias, firstPoint)
       appendPoint(normalizedPoints, {
         x: firstPoint.x,
         y: firstPoint.y,
@@ -410,16 +409,37 @@ export const normalizeRouteToTotalSegmentCount = (
   }
 
   if (normalizedPoints.length > 0) {
-    normalizedPoints[0] = copyPoint(route.route[0]!)
-    normalizedPoints[normalizedPoints.length - 1] = copyPoint(
-      route.route[route.route.length - 1]!,
-    )
+    const firstOriginal = copyPoint(route.route[0]!)
+    const firstNormalized = normalizedPoints[0]!
+    if (firstOriginal.z !== firstNormalized.z) {
+      normalizedPoints[0] = {
+        ...firstNormalized,
+        x: firstOriginal.x,
+        y: firstOriginal.y,
+      }
+      normalizedPoints.unshift(firstOriginal)
+    } else {
+      normalizedPoints[0] = firstOriginal
+    }
+
+    const lastOriginal = copyPoint(route.route[route.route.length - 1]!)
+    const lastNormalized = normalizedPoints[normalizedPoints.length - 1]!
+    if (lastOriginal.z !== lastNormalized.z) {
+      normalizedPoints[normalizedPoints.length - 1] = {
+        ...lastNormalized,
+        x: lastOriginal.x,
+        y: lastOriginal.y,
+      }
+      normalizedPoints.push(lastOriginal)
+    } else {
+      normalizedPoints[normalizedPoints.length - 1] = lastOriginal
+    }
   }
 
   return {
     ...route,
     route: normalizedPoints,
-    vias: normalizedVias,
+    vias: deriveViasFromRoutePoints(normalizedPoints),
   }
 }
 
@@ -510,13 +530,20 @@ const getCornerOrthogonalRelaxation = (
 }
 
 const clampNodeToBounds = (node: MutableNode, bounds: Bounds) => {
+  if (node.fixed) return
   const inset = node.boundaryPadding > 0 ? BOUNDARY_INSET : 0
   const minX = bounds.minX + node.boundaryPadding + inset
   const maxX = bounds.maxX - node.boundaryPadding - inset
   const minY = bounds.minY + node.boundaryPadding + inset
   const maxY = bounds.maxY - node.boundaryPadding - inset
-  node.x = clampValue(node.x, minX, maxX)
-  node.y = clampValue(node.y, minY, maxY)
+  node.x =
+    minX <= maxX
+      ? clampValue(node.x, minX, maxX)
+      : (bounds.minX + bounds.maxX) / 2
+  node.y =
+    minY <= maxY
+      ? clampValue(node.y, minY, maxY)
+      : (bounds.minY + bounds.maxY) / 2
 }
 
 const clampMutableRoutesToBounds = (
@@ -695,10 +722,16 @@ const buildMutableRoutes = (routes: HighDensityIntraNodeRoute[]) => {
         previousPoint.x === point.x &&
         previousPoint.y === point.y
       ) {
-        lastNode.boundaryPadding = Math.max(
-          lastNode.boundaryPadding,
-          route.viaDiameter / 2,
-        )
+        if (previousPoint.z !== point.z) {
+          lastNode.isVia = true
+          lastNode.boundaryPadding = Math.max(
+            lastNode.boundaryPadding,
+            route.viaDiameter / 2,
+          )
+        }
+        if (index === route.route.length - 1) {
+          lastNode.fixed = true
+        }
         lastNode.pointIndexes.push(index)
         pointNodeIndexes[index] = lastNodeIndex
         continue
@@ -710,6 +743,7 @@ const buildMutableRoutes = (routes: HighDensityIntraNodeRoute[]) => {
         originalX: point.x,
         originalY: point.y,
         boundaryPadding: 0,
+        isVia: false,
         pointIndexes: [index],
         fixed: index === 0 || index === route.route.length - 1,
         forceIndex: nextForceIndex,
@@ -749,7 +783,7 @@ const buildForceElements = (routes: MutableRoute[]) => {
           : mutableRoute.route.route[routePointIndex]
       if (!node || !routePoint) continue
 
-      if (node.pointIndexes.length > 1) {
+      if (node.isVia) {
         elements.push({
           kind: "via",
           routeIndex,
@@ -1035,7 +1069,7 @@ const getViaCenterMove = (
   node: MutableNode,
   stepDecay: number,
 ): Vector => {
-  if (node.fixed || node.pointIndexes.length <= 1) return { x: 0, y: 0 }
+  if (node.fixed || !node.isVia) return { x: 0, y: 0 }
 
   const nearestBorderDistance = getNearestBorderDistance(bounds, node.x, node.y)
   const edgePressure =
@@ -1637,7 +1671,7 @@ export const runForceDirectedRouteReflow = (
           }
         }
 
-        if (node.pointIndexes.length > 1) {
+        if (node.isVia) {
           const viaCenterMove = getViaCenterMove(
             bounds,
             viaAttractionTarget,

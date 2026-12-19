@@ -72,6 +72,22 @@ export const convertDataset02SampleToNodeWithPortPoints = (
     maxY = Math.max(maxY, startRegion.d.center.y, endRegion.d.center.y)
   }
 
+  if (sample.connections.length === 0) {
+    if (sample.connectionRegions.length === 0) {
+      minX = 0
+      maxX = 0
+      minY = 0
+      maxY = 0
+    } else {
+      for (const region of sample.connectionRegions) {
+        minX = Math.min(minX, region.d.center.x)
+        maxX = Math.max(maxX, region.d.center.x)
+        minY = Math.min(minY, region.d.center.y)
+        maxY = Math.max(maxY, region.d.center.y)
+      }
+    }
+  }
+
   const width = maxX - minX + borderPaddingMm * 2
   const height = maxY - minY + borderPaddingMm * 2
   const center = {
