@@ -135,13 +135,17 @@ export function chooseSide(
   return candidates[0]![0]
 }
 
+function formatCoordKey(value: number) {
+  return (Math.abs(value) < 0.5e-6 ? 0 : value).toFixed(6)
+}
+
 export function getAnchorKey(portPoint: PortPoint) {
   const rootNetName =
     portPoint.rootConnectionName ??
     portPoint.connectionName.replace(/_mst\d+$/, "")
   const baseKey =
     portPoint.portPointId ??
-    `${portPoint.z}:${portPoint.x.toFixed(6)}:${portPoint.y.toFixed(6)}`
+    `${portPoint.z}:${formatCoordKey(portPoint.x)}:${formatCoordKey(portPoint.y)}`
   return `${baseKey}|${rootNetName}`
 }
 
@@ -178,6 +182,7 @@ export function pickExactSideInsetRect(
   nodeWithPortPoints: NodeWithPortPoints,
   marginMm: number,
 ) {
+  if (!Number.isFinite(marginMm) || marginMm < 0) return null
   const outerBounds = getNodeBounds(nodeWithPortPoints)
   const populatedSides = getPopulatedSides(nodeWithPortPoints)
   const candidate = rectFromBounds({
@@ -256,7 +261,7 @@ function getConnectionPointKey(
   connectionName: string,
   point: HighDensityRoutePoint,
 ) {
-  return `${connectionName}|${point.z}|${point.x.toFixed(6)}|${point.y.toFixed(6)}`
+  return `${connectionName}|${point.z}|${formatCoordKey(point.x)}|${formatCoordKey(point.y)}`
 }
 
 export function combineBreakoutAndInnerRoutes(params: {
@@ -273,20 +278,40 @@ export function combineBreakoutAndInnerRoutes(params: {
       route,
     ]),
   )
+  const breakoutRoutesByConnection = new Map<string, A08BreakoutRoute[]>()
+  for (const route of breakoutOutput.breakoutRoutes) {
+    const existing = breakoutRoutesByConnection.get(route.connectionName)
+    if (existing) {
+      existing.push(route)
+    } else {
+      breakoutRoutesByConnection.set(route.connectionName, [route])
+    }
+  }
+  const findBreakoutRoute = (
+    connectionName: string,
+    point: HighDensityRoutePoint | undefined,
+  ): A08BreakoutRoute | undefined => {
+    if (!point) return undefined
+    const exactMatch = breakoutRouteByAssignedPoint.get(
+      getConnectionPointKey(connectionName, point),
+    )
+    if (exactMatch) return exactMatch
+    return breakoutRoutesByConnection
+      .get(connectionName)
+      ?.find((route) => samePoint(route.assigned, point))
+  }
 
   return innerRoutes.map((innerRoute) => {
     const firstInnerPoint = innerRoute.route[0]
     const lastInnerPoint = innerRoute.route[innerRoute.route.length - 1]
-    const firstBreakoutRoute = firstInnerPoint
-      ? breakoutRouteByAssignedPoint.get(
-          getConnectionPointKey(innerRoute.connectionName, firstInnerPoint),
-        )
-      : undefined
-    const lastBreakoutRoute = lastInnerPoint
-      ? breakoutRouteByAssignedPoint.get(
-          getConnectionPointKey(innerRoute.connectionName, lastInnerPoint),
-        )
-      : undefined
+    const firstBreakoutRoute = findBreakoutRoute(
+      innerRoute.connectionName,
+      firstInnerPoint,
+    )
+    const lastBreakoutRoute = findBreakoutRoute(
+      innerRoute.connectionName,
+      lastInnerPoint,
+    )
 
     const combinedRoute: HighDensityRoutePoint[] = []
 
